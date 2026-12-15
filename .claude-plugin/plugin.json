@@ -1,0 +1,22 @@
+{
+  "name": "research-gap-skill",
+  "version": "1.0.0",
+  "description": "Principal Investigator & Research Synthesis skill that analyzes 5-20 research PDFs across CS/AI and Biomedical/Clinical Trials to uncover solved consensus, open problems, contradictory findings, missing evaluations, novel directions, and publishable paper blueprints.",
+  "author": {
+    "name": "Md Rinku Ali",
+    "url": "https://github.com/alimdrinku"
+  },
+  "repository": "https://github.com/alimdrinku/research-gap-skill",
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "literature-review",
+    "academic-writing",
+    "ai-research",
+    "biomedical",
+    "clinical-trials",
+    "pdf-analysis",
+    "phd"
+  ],
+  "skills": "./skills"
+}

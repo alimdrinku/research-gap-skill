@@ -1,0 +1,96 @@
+name: Validate Research Gap Skill
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Plugin, PDF Extractor & Domain Rubrics
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate manifests, frontmatter & required files
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          plugin = json.loads(Path(".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+          assert plugin["name"] == "research-gap-skill"
+          assert plugin["skills"] == "./skills"
+          assert "alimdrinku" in plugin["repository"]
+
+          skill_md = Path("skills/research-gap-discovery/SKILL.md").read_text(encoding="utf-8")
+          assert skill_md.startswith("---\n"), "SKILL.md must begin with YAML frontmatter"
+          assert "name: research-gap-discovery" in skill_md
+          assert "description:" in skill_md
+
+          required = [
+              "skills/research-gap-discovery/references/gap-taxonomy.md",
+              "skills/research-gap-discovery/references/domain-lenses.md",
+              "skills/research-gap-discovery/references/synthesis-template.md",
+              "chatgpt/custom-gpt-instructions.md",
+              "examples/sample-gap-analysis.md",
+              "README.md",
+              "LICENSE",
+          ]
+          for ref in required:
+              p = Path(ref)
+              assert p.is_file() and p.stat().st_size > 0, f"Missing or empty file: {ref}"
+
+          print("All plugin manifests, YAML frontmatter, and domain rubrics verified.")
+          EOF
+
+      - name: Run parse_papers.py smoke test with synthetic PDFs
+        run: |
+          python3 - <<'EOF'
+          import subprocess, sys, tempfile
+          from pathlib import Path
+
+          def make_minimal_pdf(path: Path, text: str) -> None:
+              stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode("latin-1")
+              objs = [
+                  b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+                  b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+                  b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
+                  f"4 0 obj << /Length {len(stream)} >> stream\n".encode("latin-1") + stream + b"\nendstream endobj\n",
+                  b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+              ]
+              out = bytearray(b"%PDF-1.4\n")
+              offsets = [0]
+              for o in objs:
+                  offsets.append(len(out))
+                  out.extend(o)
+              xref_pos = len(out)
+              out.extend(f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode("latin-1"))
+              for off in offsets[1:]:
+                  out.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+              out.extend(f"trailer << /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("latin-1"))
+              path.write_bytes(bytes(out))
+
+          with tempfile.TemporaryDirectory() as td:
+              pdir = Path(td)
+              make_minimal_pdf(pdir / "paper1.pdf", "Abstract: Scaling laws for reasoning models. Limitations: high latency.")
+              make_minimal_pdf(pdir / "paper2.pdf", "Abstract: Phase 3 randomized trial of GLP-1 agonist. Adverse events noted.")
+              res = subprocess.run(
+                  [sys.executable, "skills/research-gap-discovery/scripts/parse_papers.py", str(pdir)],
+                  capture_output=True, text=True, check=True
+              )
+              assert "[P1]" in res.stdout and "[P2]" in res.stdout
+              assert "Scaling laws" in res.stdout
+              assert "Phase 3 randomized trial" in res.stdout
+              print("parse_papers.py passed multi-PDF extraction smoke test.")
+          EOF
